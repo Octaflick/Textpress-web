@@ -1,0 +1,30 @@
+:root {
+  /* Palette tokens */
+  --ink: #21191d;
+  --muted: #665861;
+  --primary: #b4233a;
+  --primary-hover: #961c30;
+  --soft: #fbe8eb;
+  --soft-icon: #fbe5e9;
+  --line: #ede3e7;
+  --card-border: #eadde2;
+  --nav-border: #e9dee3;
+  --bg-top: #fff3f4;
+  --bg-bottom: #fbfafa;
+  --dropzone-top: #fef6f7;
+  --surface: #ffffff;
+  --card-shadow: 0 15px 42px -10px rgba(76, 32, 48, 0.09);
+
+  /* Typography */
+  --font-heading: 'Bricolage Grotesque Variable', system-ui, -apple-system, sans-serif;
+  --font-body: 'Instrument Sans Variable', system-ui, -apple-system, sans-serif;
+
+  /* Radii & layout */
+  --container-max: 1568px;
+  --card-max: 664px;
+  --radius-card: 26px;
+  --radius-dropzone: 17px;
+  --radius-icon: 18px;
+  --radius-button: 11px;
+  --radius-nav: 8.5px;
+}

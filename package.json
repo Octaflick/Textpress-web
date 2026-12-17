@@ -1,0 +1,21 @@
+{
+  "name": "textpress-web",
+  "version": "1.0.0",
+  "description": "Web app for textpress-wasm compression and decompression following MVC architecture",
+  "private": true,
+  "type": "module",
+  "main": "server.js",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node --env-file-if-exists=.env server.js",
+    "dev": "node --watch --env-file-if-exists=.env server.js"
+  },
+  "dependencies": {
+    "@fontsource-variable/bricolage-grotesque": "^5.3.2",
+    "@fontsource-variable/instrument-sans": "^5.3.1",
+    "ejs": "^7.0.2",
+    "express": "^5.3.0"
+  }
+}
