@@ -1,8 +1,10 @@
+import { renderView } from '../views/renderView.js';
+
 /**
  * Renders the homepage (compress screen view).
  */
 export function renderHome(req, res) {
-  res.render('pages/home', {
+  return renderView(req, res, 'home', {
     title: 'Textpress — Compress files',
     activePage: 'compress',
   });
@@ -12,7 +14,7 @@ export function renderHome(req, res) {
  * Renders the decompress screen view.
  */
 export function renderDecompress(req, res) {
-  res.render('pages/decompress', {
+  return renderView(req, res, 'decompress', {
     title: 'Textpress — Decompress files',
     activePage: 'decompress',
   });
@@ -22,7 +24,7 @@ export function renderDecompress(req, res) {
  * Renders the library documentation view.
  */
 export function renderDocs(req, res) {
-  res.render('pages/docs', {
+  return renderView(req, res, 'docs', {
     title: 'Textpress — Documentation',
     activePage: 'docs',
   });
@@ -32,7 +34,7 @@ export function renderDocs(req, res) {
  * Renders the project info view.
  */
 export function renderAbout(req, res) {
-  res.render('pages/about', {
+  return renderView(req, res, 'about', {
     title: 'Textpress — About',
     activePage: 'about',
   });

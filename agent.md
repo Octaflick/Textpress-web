@@ -17,7 +17,7 @@ This is a learning project. The owner understanding the code matters more than f
 
 ## Stack
 - JavaScript only (no TypeScript), Node 22+
-- Server-rendered MVC (`models/`, `views/`, `controllers/`, `routes/`, `public/`): Express 5, EJS templates, plain CSS with design tokens
+- MVC + React hybrid (`models/`, `views/`, `controllers/`, `routes/`, `public/`): Express 5, React 19 SSR + client hydration inside `views/`, Vite (middleware in dev, `dist/` in prod), Tailwind CSS v4 with `@theme` design tokens
 - Compression & uploads: `multer` (memory storage), worker threads
 - Database: PostgreSQL with Prisma 6, run locally through Docker Compose. Stay on 6: Prisma 7's `prisma-client` generator emits TypeScript.
 - Tests: Vitest, Supertest
@@ -27,8 +27,9 @@ This is a learning project. The owner understanding the code matters more than f
 controllers/
 models/
 routes/
-views/{pages,partials}/
-public/styles/
+views/{components,pages,styles}/
+public/
+vite.config.js
 prisma/schema.prisma
 Homepage.svg                  # original mockup
 docker-compose.yml
@@ -187,18 +188,18 @@ Mockup sizes at 1920 px wide: header 88 px, content width 1568 px, card 664 x 33
 The screens come first with fake data, then the API, then the two are joined. The database comes last.
 
 ### 1. Project setup
-- **Build:** the root workspace and a Vite React app in `client/` with Tailwind.
-- **Learn:** npm workspaces, what Vite does, how Tailwind classes work.
-- **Check:** `npm run dev` shows a styled heading that updates on save.
+- **Build:** Express MVC project with Vite SSR middleware, React inside `views/`, and Tailwind CSS.
+- **Learn:** Express + Vite middleware mode, React SSR + hydration, how Tailwind `@theme` tokens work.
+- **Check:** `npm run dev` renders a styled page that hot-updates on save.
 
 ### 2. Static compress screen
 - **Build:** header, title and upload card from the mockup, using the design tokens.
-- **Learn:** splitting a page into components, props, responsive classes.
+- **Learn:** splitting a page into React components, props, responsive classes.
 - **Check:** it matches the mockup's layout and works at 360 px.
 
 ### 3. Routing
 - **Build:** `/`, `/decompress`, `/docs` and `/about` with header links. Placeholders are fine for `/docs` and `/about`.
-- **Learn:** server-side routing, controllers and shared EJS partials.
+- **Learn:** server-side routing, controllers rendering React pages, and shared React layout/header components.
 - **Check:** links, Back and refresh all work.
 
 ### 4. Card states with fake data
@@ -207,7 +208,7 @@ The screens come first with fake data, then the API, then the two are joined. Th
 - **Check:** every state can be reached, including error.
 
 ### 5. Try the library
-- **Build:** `server/` with a small script that compresses and decompresses a sample in all three formats.
+- **Build:** a small Node script that compresses and decompresses a sample in all three formats.
 - **Learn:** buffers, async setup, ES modules importing CommonJS.
 - **Check:** UTF-8 text round-trips. Then try random bytes with LZ78 and see it fail.
 
@@ -227,7 +228,7 @@ The screens come first with fake data, then the API, then the two are joined. Th
 - **Check:** health answers during a job. With `WORKER_COUNT=1`, a second job gets 503.
 
 ### 9. Join client and server
-- **Build:** Vite proxy, real upload with progress (`XMLHttpRequest`, since `fetch` does not report upload progress), download and Cancel.
+- **Build:** real upload with progress (`XMLHttpRequest`, since `fetch` does not report upload progress), download and Cancel directly against `/api/compress` on the same Express origin.
 - **Learn:** HTTP from the browser, `FormData`, Blobs.
 - **Check:** compress a file from the UI and download it.
 

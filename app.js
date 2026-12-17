@@ -6,23 +6,37 @@ import homeRoutes from './routes/homeRoutes.js';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const app = express();
+/**
+ * Creates and configures the Express MVC application.
+ * In development, attaches Vite in middleware mode for SSR and HMR.
+ * In production, serves the prebuilt client bundle from dist/client.
+ */
+export async function createApp({
+  isProduction = process.env.NODE_ENV === 'production' || process.argv.includes('--prod'),
+  httpServer = null,
+} = {}) {
+  const app = express();
+  let vite = null;
 
-// Configure EJS as the server-side View engine
-app.set('view engine', 'ejs');
-app.set('views', path.join(__dirname, 'views'));
+  if (isProduction) {
+    app.use(express.static(path.join(__dirname, 'dist/client'), { index: false }));
+  } else {
+    const { createServer: createViteServer } = await import('vite');
+    vite = await createViteServer({
+      configLoader: 'native',
+      server: {
+        middlewareMode: true,
+        hmr: httpServer ? { server: httpServer } : false,
+      },
+      appType: 'custom',
+    });
+    app.use(vite.middlewares);
+  }
 
-// Serve static stylesheets and self-hosted fonts
-app.use(express.static(path.join(__dirname, 'public')));
-app.use(
-  '/fonts/bricolage-grotesque',
-  express.static(path.join(__dirname, 'node_modules/@fontsource-variable/bricolage-grotesque'))
-);
-app.use(
-  '/fonts/instrument-sans',
-  express.static(path.join(__dirname, 'node_modules/@fontsource-variable/instrument-sans'))
-);
+  app.locals.vite = vite;
+  app.locals.isProduction = isProduction;
 
-app.use('/', homeRoutes);
+  app.use('/', homeRoutes);
 
-export default app;
+  return app;
+}
