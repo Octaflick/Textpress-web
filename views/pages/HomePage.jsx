@@ -12,6 +12,7 @@ export default function HomePage({ activePage }) {
       heroSubtitle="Reduce file size without losing quality or clarity."
     >
       <ToolCard
+        mode="compress"
         cardAriaLabel="Upload text file to compress"
         cardTitle="Drop a text file here"
         cardHint="UTF-8 text files up to 25 MB"

@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
+import apiRoutes from './routes/apiRoutes.js';
 import homeRoutes from './routes/homeRoutes.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -17,6 +18,8 @@ export async function createApp({
 } = {}) {
   const app = express();
   let vite = null;
+
+  app.use('/api', apiRoutes);
 
   if (isProduction) {
     app.use(express.static(path.join(__dirname, 'dist/client'), { index: false }));
