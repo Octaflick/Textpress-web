@@ -13,6 +13,7 @@ httpServer.listen(port, () => {
 });
 
 async function shutdown() {
+  await app.locals.statsRecorder?.disconnect();
   await app.locals.vite?.close();
   httpServer.close(() => process.exit(0));
   httpServer.closeAllConnections?.();

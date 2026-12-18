@@ -1,0 +1,31 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Kind {
+  COMPRESS
+  DECOMPRESS
+}
+
+enum Format {
+  HUFF
+  LZ78
+  HLZ
+}
+
+model Operation {
+  id          Int      @id @default(autoincrement())
+  createdAt   DateTime @default(now())
+  kind        Kind
+  format      Format?
+  inputBytes  Int
+  outputBytes Int?
+  durationMs  Int
+  success     Boolean
+  errorCode   String?
+}

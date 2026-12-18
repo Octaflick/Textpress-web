@@ -8,23 +8,22 @@ const FORMAT_OPTIONS = [
     ext: '.hlz',
     label: 'Hybrid',
     hint: 'Usually smallest, slowest',
-    fakeFactor: 0.42,
   },
   {
     id: 'huff',
     ext: '.huff',
     label: 'Huffman',
     hint: 'Fastest',
-    fakeFactor: 0.55,
   },
   {
     id: 'lz78',
     ext: '.lz78',
     label: 'LZ78',
     hint: 'For repetitive text; often rejected on ordinary prose',
-    fakeFactor: 0.62,
   },
 ];
+
+const RETRYABLE_CODES = new Set(['NEGATIVE-RATIO', 'BUSY', 'TIMEOUT', 'VERIFY_FAILED']);
 
 function formatBytes(bytes) {
   if (bytes < 1024) {
@@ -38,11 +37,6 @@ function formatBytes(bytes) {
 
 function getFormatOption(formatId) {
   return FORMAT_OPTIONS.find((option) => option.id === formatId) ?? FORMAT_OPTIONS[0];
-}
-
-function detectArchiveFormat(fileName) {
-  const match = /\.(huff|lz78|hlz)$/i.exec(fileName);
-  return match ? getFormatOption(match[1].toLowerCase()) : FORMAT_OPTIONS[0];
 }
 
 function buildDownloadName(originalName, mode, formatId) {
@@ -81,10 +75,81 @@ function validateFile(file, mode) {
   return null;
 }
 
+function mapApiError(code, serverMessage, mode, format) {
+  if (code === 'NEGATIVE-RATIO') {
+    return {
+      title: 'Output larger than input',
+      message:
+        format === 'hlz'
+          ? 'This format would make your file larger. The file is too small or too varied to shrink.'
+          : 'This format would make your file larger. Try Hybrid or Huffman.',
+      canRetry: true,
+    };
+  }
+
+  if (code === 'NOT_UTF8') {
+    return {
+      title: 'File is not valid UTF-8 text',
+      message: 'Textpress only compresses valid UTF-8 text files. Choose a UTF-8 text file.',
+      canRetry: false,
+    };
+  }
+
+  if (code === 'INVALID_ARCHIVE') {
+    return {
+      title: 'Invalid or corrupted archive',
+      message:
+        serverMessage ||
+        'This file is not a valid Textpress archive or could not be restored as UTF-8 text.',
+      canRetry: false,
+    };
+  }
+
+  if (code === 'BUSY') {
+    return {
+      title: 'Server is busy',
+      message: 'All compression workers are currently busy. Keep your file and try again in a moment.',
+      canRetry: true,
+    };
+  }
+
+  if (code === 'TIMEOUT') {
+    return {
+      title: 'Operation timed out',
+      message:
+        mode === 'compress'
+          ? 'Processing exceeded 90 seconds. Keep your file and try Huffman for a faster pass.'
+          : 'Decompression exceeded 90 seconds. Keep your file and try again.',
+      canRetry: true,
+    };
+  }
+
+  if (code === 'TOO_LARGE') {
+    return {
+      title: 'File is too large',
+      message: 'Files must be 25 MB (26,214,400 bytes) or smaller. Choose a smaller file.',
+      canRetry: false,
+    };
+  }
+
+  if (code === 'EMPTY_FILE') {
+    return {
+      title: 'File is empty',
+      message: 'This file has 0 bytes. Choose a file with some content to continue.',
+      canRetry: false,
+    };
+  }
+
+  return {
+    title: 'Could not process file',
+    message: serverMessage || 'Something went wrong while processing your file.',
+    canRetry: RETRYABLE_CODES.has(code),
+  };
+}
+
 /**
  * Interactive tool card rendered on Compress and Decompress screens.
- * Step 4 implements all six in-place states (idle, dragover, selected, working, result, error)
- * using a simulated timer before backend wiring in later steps.
+ * Supports all six in-place states backed by real XHR upload progress and binary downloads.
  */
 export default function ToolCard({
   mode = 'compress',
@@ -97,7 +162,7 @@ export default function ToolCard({
   const formatGroupId = useId();
   const fileInputRef = useRef(null);
   const dragDepthRef = useRef(0);
-  const timersRef = useRef({ intervalId: null, timeoutId: null });
+  const xhrRef = useRef(null);
 
   const [cardState, setCardState] = useState('idle');
   const [selectedFile, setSelectedFile] = useState(null);
@@ -108,18 +173,14 @@ export default function ToolCard({
   const [errorInfo, setErrorInfo] = useState(null);
   const [announcement, setAnnouncement] = useState('');
 
-  function clearJobTimers() {
-    if (timersRef.current.intervalId !== null) {
-      clearInterval(timersRef.current.intervalId);
-      timersRef.current.intervalId = null;
-    }
-    if (timersRef.current.timeoutId !== null) {
-      clearTimeout(timersRef.current.timeoutId);
-      timersRef.current.timeoutId = null;
+  function abortActiveRequest() {
+    if (xhrRef.current) {
+      xhrRef.current.abort();
+      xhrRef.current = null;
     }
   }
 
-  useEffect(() => clearJobTimers, []);
+  useEffect(() => abortActiveRequest, []);
 
   function openFilePicker() {
     if (fileInputRef.current) {
@@ -133,7 +194,7 @@ export default function ToolCard({
       return;
     }
 
-    clearJobTimers();
+    abortActiveRequest();
     setResult(null);
 
     const validationError = validateFile(file, mode);
@@ -199,7 +260,7 @@ export default function ToolCard({
   }
 
   function handleResetToIdle() {
-    clearJobTimers();
+    abortActiveRequest();
     dragDepthRef.current = 0;
     setSelectedFile(null);
     setResult(null);
@@ -210,7 +271,7 @@ export default function ToolCard({
   }
 
   function handleBackToSelected() {
-    clearJobTimers();
+    abortActiveRequest();
     setErrorInfo(null);
     setResult(null);
     setUploadProgress(0);
@@ -222,7 +283,7 @@ export default function ToolCard({
       return;
     }
 
-    clearJobTimers();
+    abortActiveRequest();
     setErrorInfo(null);
     setResult(null);
     setWorkingPhase('uploading');
@@ -232,108 +293,129 @@ export default function ToolCard({
       isCompress ? 'Uploading file for compression.' : 'Uploading archive for decompression.'
     );
 
-    const startedAt = Date.now();
-    let progress = 0;
+    const formData = new FormData();
+    formData.append('file', selectedFile);
+    if (isCompress) {
+      formData.append('format', format);
+    }
 
-    timersRef.current.intervalId = setInterval(() => {
-      progress = Math.min(100, progress + 20);
-      setUploadProgress(progress);
+    const xhr = new XMLHttpRequest();
+    xhrRef.current = xhr;
+    const endpoint = isCompress ? '/api/compress' : '/api/decompress';
+    xhr.open('POST', endpoint);
+    xhr.responseType = 'blob';
 
-      if (progress >= 100) {
-        clearInterval(timersRef.current.intervalId);
-        timersRef.current.intervalId = null;
+    xhr.upload.addEventListener('progress', (event) => {
+      if (!event.lengthComputable) {
+        return;
+      }
+      const percent = Math.min(100, Math.round((event.loaded / event.total) * 100));
+      setUploadProgress(percent);
+      if (percent >= 100) {
         setWorkingPhase('processing');
         setAnnouncement(isCompress ? 'Compressing file.' : 'Decompressing file.');
-
-        timersRef.current.timeoutId = setTimeout(() => {
-          timersRef.current.timeoutId = null;
-
-          // Allow easy manual testing of post-upload errors while keeping the selected file.
-          if (isCompress && /negative/i.test(selectedFile.name)) {
-            const suggestion =
-              format === 'hlz'
-                ? 'This format would make your file larger. The file is too small or too varied to shrink.'
-                : 'This format would make your file larger. Try Hybrid (.hlz) or Huffman (.huff).';
-            setErrorInfo({
-              title: 'Output larger than input',
-              message: suggestion,
-              canRetry: true,
-            });
-            setCardState('error');
-            setAnnouncement(suggestion);
-            return;
-          }
-
-          if (/error|fail/i.test(selectedFile.name)) {
-            const message =
-              'Simulated processing failure. Keep this file to retry or choose another file.';
-            setErrorInfo({
-              title: 'Could not process file',
-              message,
-              canRetry: true,
-            });
-            setCardState('error');
-            setAnnouncement(`Could not process file. ${message}`);
-            return;
-          }
-
-          const chosenFormat = isCompress
-            ? getFormatOption(format)
-            : detectArchiveFormat(selectedFile.name);
-          const originalSize = selectedFile.size;
-          const newSize = isCompress
-            ? Math.max(1, Math.round(originalSize * chosenFormat.fakeFactor))
-            : Math.max(1, Math.round(originalSize * 1.85));
-          const savedPercent = isCompress
-            ? (((originalSize - newSize) / originalSize) * 100).toFixed(1)
-            : (((newSize - originalSize) / newSize) * 100).toFixed(1);
-          const durationMs = Math.max(1, Date.now() - startedAt);
-          const downloadName = buildDownloadName(selectedFile.name, mode, chosenFormat.id);
-
-          setResult({
-            originalSize,
-            newSize,
-            savedPercent,
-            algorithmLabel: `${chosenFormat.label} (${chosenFormat.ext})`,
-            durationMs,
-            downloadName,
-          });
-          setCardState('result');
-          setAnnouncement(
-            isCompress
-              ? `Compression complete. Saved ${savedPercent} percent.`
-              : 'Decompression complete.'
-          );
-        }, 700);
       }
-    }, 90);
+    });
+
+    xhr.upload.addEventListener('load', () => {
+      setUploadProgress(100);
+      setWorkingPhase('processing');
+      setAnnouncement(isCompress ? 'Compressing file.' : 'Decompressing file.');
+    });
+
+    xhr.addEventListener('load', async () => {
+      xhrRef.current = null;
+
+      if (xhr.status >= 200 && xhr.status < 300) {
+        const blob = xhr.response;
+        const inputBytes = Number(xhr.getResponseHeader('X-Input-Bytes')) || selectedFile.size;
+        const outputBytes = Number(xhr.getResponseHeader('X-Output-Bytes')) || blob.size;
+        const durationMs = Number(xhr.getResponseHeader('X-Duration-Ms')) || 1;
+        const algorithmHeader = xhr.getResponseHeader('X-Algorithm');
+        const chosenFormat = getFormatOption(format);
+        const algorithmLabel =
+          algorithmHeader || (isCompress ? `${chosenFormat.label} (${chosenFormat.ext})` : 'Textpress');
+
+        const savedPercent = isCompress
+          ? (inputBytes > 0 ? ((inputBytes - outputBytes) / inputBytes) * 100 : 0).toFixed(1)
+          : (outputBytes > 0 ? ((outputBytes - inputBytes) / outputBytes) * 100 : 0).toFixed(1);
+
+        const downloadName = buildDownloadName(selectedFile.name, mode, format);
+
+        setResult({
+          originalSize: inputBytes,
+          newSize: outputBytes,
+          savedPercent,
+          algorithmLabel,
+          durationMs,
+          downloadName,
+          blob,
+        });
+        setCardState('result');
+        setAnnouncement(
+          isCompress
+            ? `Compression complete. Saved ${savedPercent} percent.`
+            : 'Decompression complete.'
+        );
+        return;
+      }
+
+      let code = 'INTERNAL_ERROR';
+      let serverMessage = '';
+      try {
+        const text = await xhr.response.text();
+        const parsed = JSON.parse(text);
+        code = parsed?.error?.code || code;
+        serverMessage = parsed?.error?.message || '';
+      } catch {
+        // Response was not JSON
+      }
+
+      const mapped = mapApiError(code, serverMessage, mode, format);
+      if (!mapped.canRetry) {
+        setSelectedFile(null);
+      }
+      setErrorInfo(mapped);
+      setCardState('error');
+      setAnnouncement(`${mapped.title}. ${mapped.message}`);
+    });
+
+    xhr.addEventListener('error', () => {
+      xhrRef.current = null;
+      const info = {
+        title: 'Network error',
+        message: 'Could not reach the server. Check your connection and try again.',
+        canRetry: true,
+      };
+      setErrorInfo(info);
+      setCardState('error');
+      setAnnouncement(`${info.title}. ${info.message}`);
+    });
+
+    xhr.send(formData);
   }
 
   function handleCancelJob() {
-    clearJobTimers();
+    abortActiveRequest();
     setWorkingPhase('uploading');
     setUploadProgress(0);
     setCardState(selectedFile ? 'selected' : 'idle');
     setAnnouncement('Operation cancelled.');
   }
 
-  function handleFakeDownload() {
-    if (!result) {
+  function handleDownload() {
+    if (!result?.blob) {
       return;
     }
 
-    const placeholderText = isCompress
-      ? `Placeholder compressed output for ${result.downloadName} (${result.algorithmLabel}). Real binary output arrives in Step 9.`
-      : `Placeholder restored text for ${result.downloadName}. Real decompressed output arrives in Step 10.`;
-    const blob = new Blob([placeholderText], { type: 'application/octet-stream' });
-    const url = URL.createObjectURL(blob);
+    const url = URL.createObjectURL(result.blob);
     const link = document.createElement('a');
     link.href = url;
     link.download = result.downloadName;
     document.body.append(link);
     link.click();
     link.remove();
-    URL.revokeObjectURL(url);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
     setAnnouncement(`Downloading ${result.downloadName}.`);
   }
 
@@ -494,7 +576,7 @@ export default function ToolCard({
             >
               <div
                 className={`h-full bg-primary transition-[width] duration-150 ease-out motion-reduce:transition-none ${
-                  workingPhase === 'processing' ? 'w-2/3 animate-pulse motion-reduce:animate-none' : ''
+                  workingPhase === 'processing' ? 'w-2/3' : ''
                 }`}
                 style={workingPhase === 'uploading' ? { width: `${uploadProgress}%` } : undefined}
               />
@@ -510,62 +592,113 @@ export default function ToolCard({
           </div>
         )}
 
-        {cardState === 'result' && result && (
-          <div className="w-full max-w-[520px] flex flex-col items-stretch gap-5 text-left">
-            <div className="text-center">
-              <p className="m-0 mb-1 text-xs font-semibold uppercase tracking-wider text-primary">
-                Demo result (fake timer)
-              </p>
-              <h2 className="m-0 font-heading text-[clamp(1.375rem,2.6vw,1.625rem)] font-bold text-ink">
-                {isCompress ? 'File compressed' : 'File decompressed'}
-              </h2>
-            </div>
+        {cardState === 'result' && result && (() => {
+          const maxBytes = Math.max(result.originalSize, result.newSize, 1);
+          const originalBarPct = isCompress
+            ? 100
+            : (result.originalSize / maxBytes) * 100;
+          const newBarPct = isCompress
+            ? Math.max(0.02, result.newSize / Math.max(result.originalSize, 1))
+            : (result.newSize / maxBytes) * 100;
 
-            <dl className="m-0 grid grid-cols-2 max-[480px]:grid-cols-1 gap-3 p-4 rounded-button bg-surface border border-line">
-              <div>
-                <dt className="text-xs text-muted">Original size</dt>
-                <dd className="m-0 mt-0.5 text-base font-semibold text-ink">
-                  {formatBytes(result.originalSize)}
-                </dd>
+          return (
+            <div className="w-full max-w-[520px] flex flex-col items-stretch gap-5 text-left">
+              <div className="text-center">
+                <h2 className="m-0 font-heading text-[clamp(1.375rem,2.6vw,1.625rem)] font-bold text-ink">
+                  {isCompress ? 'File compressed' : 'File decompressed'}
+                </h2>
               </div>
-              <div>
-                <dt className="text-xs text-muted">New size</dt>
-                <dd className="m-0 mt-0.5 text-base font-semibold text-ink">
-                  {formatBytes(result.newSize)}
-                </dd>
-              </div>
-              <div>
-                <dt className="text-xs text-muted">{isCompress ? 'Saved' : 'Archive savings'}</dt>
-                <dd className="m-0 mt-0.5 text-base font-semibold text-primary">
-                  {result.savedPercent}%
-                </dd>
-              </div>
-              <div>
-                <dt className="text-xs text-muted">Algorithm &amp; time</dt>
-                <dd className="m-0 mt-0.5 text-sm font-medium text-ink">
-                  {result.algorithmLabel} · {result.durationMs} ms
-                </dd>
-              </div>
-            </dl>
 
-            <div className="flex flex-wrap items-center justify-center gap-3">
-              <button
-                type="button"
-                onClick={handleFakeDownload}
-                className="min-h-[52px] min-w-[160px] px-7 border-0 rounded-button bg-primary hover:bg-primary-hover text-surface font-sans text-base font-semibold leading-none cursor-pointer transition-[background-color,transform] duration-150 ease-out active:translate-y-px motion-reduce:transition-none motion-reduce:active:translate-none"
+              <div
+                className="p-4 rounded-button bg-surface border border-line space-y-3"
+                aria-label="Size comparison"
               >
-                Download
-              </button>
-              <button
-                type="button"
-                onClick={handleResetToIdle}
-                className="min-h-[52px] px-6 rounded-button border border-line bg-surface hover:bg-soft text-sm font-semibold text-ink cursor-pointer transition-colors duration-150 motion-reduce:transition-none"
-              >
-                {isCompress ? 'Compress another file' : 'Decompress another file'}
-              </button>
+                <div>
+                  <div className="flex items-center justify-between text-xs font-medium text-muted mb-1.5">
+                    <span>{isCompress ? 'Original' : 'Archive'}</span>
+                    <span className="text-ink font-semibold">{formatBytes(result.originalSize)}</span>
+                  </div>
+                  <div className="w-full h-3 rounded-full bg-soft overflow-hidden">
+                    <div
+                      className="h-full rounded-full bg-muted"
+                      style={{ width: `${originalBarPct}%` }}
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between text-xs font-medium text-muted mb-1.5">
+                    <span>{isCompress ? 'Compressed' : 'Restored'}</span>
+                    <span className="text-primary font-semibold">{formatBytes(result.newSize)}</span>
+                  </div>
+                  <div className="w-full h-3 rounded-full bg-soft overflow-hidden">
+                    {isCompress ? (
+                      <div
+                        className="w-full h-full rounded-full bg-primary size-bar-squeeze"
+                        style={{ '--bar-scale': String(Math.min(1, newBarPct)) }}
+                      />
+                    ) : (
+                      <div
+                        className="h-full rounded-full bg-primary"
+                        style={{ width: `${newBarPct}%` }}
+                      />
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              <dl className="m-0 grid grid-cols-2 max-[480px]:grid-cols-1 gap-3 p-4 rounded-button bg-surface border border-line">
+                <div>
+                  <dt className="text-xs text-muted">
+                    {isCompress ? 'Original size' : 'Archive size'}
+                  </dt>
+                  <dd className="m-0 mt-0.5 text-base font-semibold text-ink">
+                    {formatBytes(result.originalSize)}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-xs text-muted">
+                    {isCompress ? 'New size' : 'Restored size'}
+                  </dt>
+                  <dd className="m-0 mt-0.5 text-base font-semibold text-ink">
+                    {formatBytes(result.newSize)}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-xs text-muted">
+                    {isCompress ? 'Saved' : 'Archive savings'}
+                  </dt>
+                  <dd className="m-0 mt-0.5 text-base font-semibold text-primary">
+                    {result.savedPercent}%
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-xs text-muted">Algorithm &amp; time</dt>
+                  <dd className="m-0 mt-0.5 text-sm font-medium text-ink">
+                    {result.algorithmLabel} · {result.durationMs} ms
+                  </dd>
+                </div>
+              </dl>
+
+              <div className="flex flex-wrap items-center justify-center gap-3">
+                <button
+                  type="button"
+                  onClick={handleDownload}
+                  className="min-h-[52px] min-w-[160px] px-7 border-0 rounded-button bg-primary hover:bg-primary-hover text-surface font-sans text-base font-semibold leading-none cursor-pointer transition-[background-color,transform] duration-150 ease-out active:translate-y-px motion-reduce:transition-none motion-reduce:active:translate-none"
+                >
+                  Download
+                </button>
+                <button
+                  type="button"
+                  onClick={handleResetToIdle}
+                  className="min-h-[52px] px-6 rounded-button border border-line bg-surface hover:bg-soft text-sm font-semibold text-ink cursor-pointer transition-colors duration-150 motion-reduce:transition-none"
+                >
+                  {isCompress ? 'Compress another file' : 'Decompress another file'}
+                </button>
+              </div>
             </div>
-          </div>
-        )}
+          );
+        })()}
 
         {cardState === 'error' && errorInfo && (
           <div className="w-full max-w-[480px] flex flex-col items-center gap-4 text-center">

@@ -51,3 +51,24 @@
     outline-offset: 3px;
   }
 }
+
+@keyframes squeeze-bar {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(var(--bar-scale, 1));
+  }
+}
+
+.size-bar-squeeze {
+  transform-origin: left center;
+  animation: squeeze-bar 650ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .size-bar-squeeze {
+    animation: none;
+    transform: scaleX(var(--bar-scale, 1));
+  }
+}

@@ -1,8 +1,10 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
+import { createStatsRecorder } from './models/statsModel.js';
 import apiRoutes from './routes/apiRoutes.js';
 import homeRoutes from './routes/homeRoutes.js';
+import { createWorkerRunner, parseWorkerCount } from './workers/workerRunner.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -15,10 +17,26 @@ const __dirname = path.dirname(__filename);
 export async function createApp({
   isProduction = process.env.NODE_ENV === 'production' || process.argv.includes('--prod'),
   httpServer = null,
+  workerCount,
+  workerTimeoutMs,
+  workerScriptPath,
+  statsRecorder,
 } = {}) {
+  const maxWorkers =
+    workerCount !== undefined
+      ? parseWorkerCount(String(workerCount))
+      : parseWorkerCount(process.env.WORKER_COUNT);
+  const workerRunner = createWorkerRunner({
+    maxWorkers,
+    timeoutMs: workerTimeoutMs,
+    workerScriptPath,
+  });
+
   const app = express();
   let vite = null;
 
+  app.locals.workerRunner = workerRunner;
+  app.locals.statsRecorder = statsRecorder ?? createStatsRecorder();
   app.use('/api', apiRoutes);
 
   if (isProduction) {

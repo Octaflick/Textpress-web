@@ -1,13 +1,17 @@
 import { Router } from 'express';
 import multer from 'multer';
-import { getHealth, postCompress } from '../controllers/apiController.js';
-
-const MAX_UPLOAD_BYTES = 25 * 1024 * 1024; // 26,214,400 bytes
+import {
+  apiErrorHandler,
+  getHealth,
+  postCompress,
+  postDecompress,
+} from '../controllers/apiController.js';
+import { MAX_FILE_BYTES } from '../models/textpressOperations.js';
 
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: {
-    fileSize: MAX_UPLOAD_BYTES,
+    fileSize: MAX_FILE_BYTES,
   },
 });
 
@@ -15,5 +19,7 @@ const router = Router();
 
 router.get('/health', getHealth);
 router.post('/compress', upload.single('file'), postCompress);
+router.post('/decompress', upload.single('file'), postDecompress);
+router.use(apiErrorHandler);
 
 export default router;
