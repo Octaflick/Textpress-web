@@ -1,4 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
+import HoldToConfirmButton from './HoldToConfirmButton.jsx';
+import MagneticButton from './MagneticButton.jsx';
 
 const MAX_FILE_BYTES = 25 * 1024 * 1024; // 26,214,400 bytes
 
@@ -467,130 +469,159 @@ export default function ToolCard({
             </h2>
             <p className="m-0 mb-7 text-[0.9375rem] leading-[1.45] text-muted">{cardHint}</p>
 
-            <button
-              type="button"
+            <MagneticButton
               onClick={openFilePicker}
-              className="min-h-[52px] min-w-[149px] px-7 border-0 rounded-button bg-primary hover:bg-primary-hover text-surface font-sans text-base font-semibold leading-none cursor-pointer transition-[background-color,transform] duration-150 ease-out active:translate-y-px motion-reduce:transition-none motion-reduce:active:translate-none"
+              className="min-h-[52px] min-w-[149px] px-7 border-0 rounded-button bg-primary hover:bg-primary-hover text-surface font-sans text-base font-semibold leading-none cursor-pointer active:translate-y-px motion-reduce:active:translate-none"
             >
               {buttonLabel}
-            </button>
+            </MagneticButton>
           </>
         )}
 
-        {cardState === 'selected' && selectedFile && (
-          <div className="w-full max-w-[520px] flex flex-col items-stretch gap-5 text-left">
-            <div className="flex items-center justify-between gap-3 p-4 rounded-button bg-surface border border-line">
-              <div className="min-w-0">
-                <p className="m-0 font-semibold text-ink break-all">{selectedFile.name}</p>
-                <p className="m-0 mt-1 text-sm text-muted">{formatBytes(selectedFile.size)}</p>
-              </div>
-              <button
-                type="button"
-                onClick={handleResetToIdle}
-                className="shrink-0 min-h-[38px] px-3.5 rounded-nav border border-line bg-surface hover:bg-soft text-sm font-medium text-ink cursor-pointer transition-colors duration-150 motion-reduce:transition-none"
-              >
-                Remove
-              </button>
-            </div>
+        {(cardState === 'selected' || cardState === 'working') && selectedFile && (() => {
+          const isWorking = cardState === 'working';
 
-            {isCompress && (
-              <fieldset className="m-0 p-0 border-0">
-                <legend
-                  id={formatGroupId}
-                  className="mb-2.5 text-sm font-semibold text-ink"
-                >
-                  Compression format
-                </legend>
-                <div
-                  role="radiogroup"
-                  aria-labelledby={formatGroupId}
-                  className="grid grid-cols-1 gap-2"
-                >
-                  {FORMAT_OPTIONS.map((option) => {
-                    const checked = format === option.id;
-                    return (
-                      <label
-                        key={option.id}
-                        className={`flex items-start gap-3 p-3 rounded-button border cursor-pointer transition-colors duration-150 motion-reduce:transition-none ${
-                          checked
-                            ? 'bg-soft border-primary'
-                            : 'bg-surface border-line hover:border-card-border'
-                        }`}
-                      >
-                        <input
-                          type="radio"
-                          name={`format-${formatGroupId}`}
-                          value={option.id}
-                          checked={checked}
-                          onChange={() => setFormat(option.id)}
-                          className="mt-1 accent-primary cursor-pointer"
-                        />
-                        <span className="min-w-0">
-                          <span className="block text-sm font-semibold text-ink">
-                            {option.label}{' '}
-                            <span className="font-normal text-muted">({option.ext})</span>
-                          </span>
-                          <span className="block text-xs text-muted mt-0.5">{option.hint}</span>
-                        </span>
-                      </label>
-                    );
-                  })}
+          return (
+            <div className="w-full max-w-[520px] flex flex-col items-stretch gap-5 text-left">
+              <div className="flex items-center justify-between gap-3 p-4 rounded-button bg-surface border border-line">
+                <div className="min-w-0">
+                  <p className="m-0 font-semibold text-ink break-all">{selectedFile.name}</p>
+                  <p className="m-0 mt-1 text-sm text-muted">{formatBytes(selectedFile.size)}</p>
                 </div>
-              </fieldset>
-            )}
+                {isWorking ? (
+                  <span className="shrink-0 text-xs font-medium text-muted">Locked</span>
+                ) : (
+                  <HoldToConfirmButton
+                    label="Remove"
+                    holdingLabel="Hold…"
+                    ariaLabel="Hold to remove selected file"
+                    onConfirm={handleResetToIdle}
+                    onEarlyRelease={() =>
+                      setAnnouncement('Press and hold Remove briefly to confirm removing the file.')
+                    }
+                    className="shrink-0 min-h-[38px] min-w-[84px] px-3.5 rounded-nav border border-line bg-surface hover:bg-soft text-sm font-medium text-ink cursor-pointer transition-colors duration-150 motion-reduce:transition-none"
+                  />
+                )}
+              </div>
 
-            <div className="flex items-center justify-center pt-1">
-              <button
-                type="button"
-                onClick={handleStartJob}
-                className="w-full sm:w-auto min-h-[52px] min-w-[180px] px-7 border-0 rounded-button bg-primary hover:bg-primary-hover text-surface font-sans text-base font-semibold leading-none cursor-pointer transition-[background-color,transform] duration-150 ease-out active:translate-y-px motion-reduce:transition-none motion-reduce:active:translate-none"
-              >
-                {isCompress ? 'Compress file' : 'Decompress file'}
-              </button>
+              {isCompress && (
+                <fieldset
+                  disabled={isWorking}
+                  className={`m-0 p-0 border-0 transition-opacity duration-200 motion-reduce:transition-none ${
+                    isWorking ? 'opacity-55 pointer-events-none' : ''
+                  }`}
+                >
+                  <legend
+                    id={formatGroupId}
+                    className="mb-2.5 text-sm font-semibold text-ink"
+                  >
+                    Compression format
+                  </legend>
+                  <div
+                    role="radiogroup"
+                    aria-labelledby={formatGroupId}
+                    className="grid grid-cols-1 gap-2"
+                  >
+                    {FORMAT_OPTIONS.map((option) => {
+                      const checked = format === option.id;
+                      return (
+                        <label
+                          key={option.id}
+                          className={`flex items-start gap-3 p-3 rounded-button border transition-colors duration-150 motion-reduce:transition-none ${
+                            isWorking ? 'cursor-default' : 'cursor-pointer'
+                          } ${
+                            checked
+                              ? 'bg-soft border-primary'
+                              : 'bg-surface border-line hover:border-card-border'
+                          }`}
+                        >
+                          <input
+                            type="radio"
+                            name={`format-${formatGroupId}`}
+                            value={option.id}
+                            checked={checked}
+                            onChange={() => setFormat(option.id)}
+                            className="mt-1 accent-primary cursor-pointer"
+                          />
+                          <span className="min-w-0">
+                            <span className="block text-sm font-semibold text-ink">
+                              {option.label}{' '}
+                              <span className="font-normal text-muted">({option.ext})</span>
+                            </span>
+                            <span className="block text-xs text-muted mt-0.5">{option.hint}</span>
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </fieldset>
+              )}
+
+              <div className="flex flex-col items-center gap-3.5 pt-1">
+                {isWorking && (
+                  <p className="m-0 text-sm font-semibold text-ink progress-reveal">
+                    {workingPhase === 'uploading'
+                      ? `Uploading… ${uploadProgress}%`
+                      : isCompress
+                        ? 'Compressing…'
+                        : 'Decompressing…'}
+                  </p>
+                )}
+
+                <div
+                  role={isWorking ? 'progressbar' : undefined}
+                  aria-valuemin={isWorking ? 0 : undefined}
+                  aria-valuemax={isWorking ? 100 : undefined}
+                  aria-valuenow={
+                    isWorking && workingPhase === 'uploading' ? uploadProgress : undefined
+                  }
+                  aria-label={
+                    isWorking
+                      ? workingPhase === 'uploading'
+                        ? 'Upload progress'
+                        : 'Processing file'
+                      : undefined
+                  }
+                  className={`transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
+                    isWorking
+                      ? 'w-full h-3.5 rounded-full bg-soft border border-line overflow-hidden'
+                      : 'w-full sm:w-[200px] h-[52px] rounded-button bg-primary'
+                  }`}
+                >
+                  {isWorking ? (
+                    <div
+                      className={`h-full rounded-full bg-primary transition-[width] duration-150 ease-out motion-reduce:transition-none ${
+                        workingPhase === 'processing' ? 'progress-bar-indeterminate' : ''
+                      }`}
+                      style={
+                        workingPhase === 'uploading'
+                          ? { width: `${uploadProgress}%` }
+                          : undefined
+                      }
+                    />
+                  ) : (
+                    <MagneticButton
+                      onClick={handleStartJob}
+                      className="w-full h-full px-7 border-0 rounded-button bg-primary hover:bg-primary-hover text-surface font-sans text-base font-semibold leading-none cursor-pointer active:translate-y-px motion-reduce:active:translate-none"
+                    >
+                      {isCompress ? 'Compress file' : 'Decompress file'}
+                    </MagneticButton>
+                  )}
+                </div>
+
+                {isWorking && (
+                  <button
+                    type="button"
+                    onClick={handleCancelJob}
+                    className="min-h-[42px] px-6 rounded-button border border-line bg-surface hover:bg-soft text-sm font-semibold text-ink cursor-pointer transition-colors duration-150 motion-reduce:transition-none progress-reveal"
+                  >
+                    Cancel
+                  </button>
+                )}
+              </div>
             </div>
-          </div>
-        )}
-
-        {cardState === 'working' && selectedFile && (
-          <div className="w-full max-w-[460px] flex flex-col items-center gap-5">
-            <div className="w-full text-center">
-              <h2 className="m-0 mb-1 font-heading text-xl font-bold text-ink">
-                {workingPhase === 'uploading'
-                  ? `Uploading… ${uploadProgress}%`
-                  : isCompress
-                    ? 'Compressing…'
-                    : 'Decompressing…'}
-              </h2>
-              <p className="m-0 text-sm text-muted break-all">
-                {selectedFile.name} ({formatBytes(selectedFile.size)})
-              </p>
-            </div>
-
-            <div
-              className="w-full h-2.5 rounded-full bg-soft overflow-hidden border border-line"
-              role="progressbar"
-              aria-valuemin={0}
-              aria-valuemax={100}
-              aria-valuenow={workingPhase === 'uploading' ? uploadProgress : undefined}
-              aria-label={workingPhase === 'uploading' ? 'Upload progress' : 'Processing file'}
-            >
-              <div
-                className={`h-full bg-primary transition-[width] duration-150 ease-out motion-reduce:transition-none ${
-                  workingPhase === 'processing' ? 'w-2/3' : ''
-                }`}
-                style={workingPhase === 'uploading' ? { width: `${uploadProgress}%` } : undefined}
-              />
-            </div>
-
-            <button
-              type="button"
-              onClick={handleCancelJob}
-              className="min-h-[44px] px-6 rounded-button border border-line bg-surface hover:bg-soft text-sm font-semibold text-ink cursor-pointer transition-colors duration-150 motion-reduce:transition-none"
-            >
-              Cancel
-            </button>
-          </div>
-        )}
+          );
+        })()}
 
         {cardState === 'result' && result && (() => {
           const maxBytes = Math.max(result.originalSize, result.newSize, 1);

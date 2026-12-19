@@ -2,9 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { render } from '../views/entry-server.jsx';
 
 describe('Step 12: SSR page views (Home, Decompress, Docs, About)', () => {
-  it('renders Compress homepage view with aria-live and idle prompt', () => {
+  it('renders Compress homepage view with aria-live, decoded hero span, and idle prompt', () => {
     const html = render('home', { activePage: 'compress' });
     expect(html).toContain('Compress files');
+    expect(html).toContain('aria-hidden="true">Compress files</span>');
     expect(html).toContain('Drop a text file here');
     expect(html).toContain('Choose file');
     expect(html).toContain('aria-live="polite"');

@@ -1,4 +1,5 @@
 import Header from './Header.jsx';
+import TextDecode from './TextDecode.jsx';
 
 /**
  * Shared page shell containing the site header, centered hero, and page body.
@@ -16,7 +17,7 @@ export default function Layout({ activePage, heroTitle, heroSubtitle, children }
             id="page-title"
             className="m-0 mb-[18px] font-heading text-[clamp(2.5rem,6vw,4.5rem)] font-bold leading-[1.05] tracking-[-0.03em] text-ink"
           >
-            {heroTitle}
+            <TextDecode text={heroTitle} />
           </h1>
           <p className="m-0 text-[clamp(1rem,1.5vw,1.25rem)] font-normal leading-normal text-muted">
             {heroSubtitle}
